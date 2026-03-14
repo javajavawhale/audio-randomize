@@ -3,6 +3,16 @@
 Audio tools for slicing a source file into short segments, dropping sparse segments, and
 shuffling the remainder into a denser output.
 
+Supported formats in this environment:
+
+- Input: `WAV`, `MP3`
+- Output: `WAV`
+- `MP3` output is not currently available here because this `ffmpeg` build does not include
+  `libmp3lame`.
+
+The scripts do not hard-check input extensions, so other formats may work if `ffmpeg` and
+`ffprobe` can read them. Only `WAV` and `MP3` input are documented and supported by this project.
+
 ## Setup
 
 This project expects `mise` for tool management.
@@ -31,7 +41,7 @@ Shuffle the kept segments into a new output file:
 ```bash
 mise exec -- python3 shuffle_audio.py \
   --input samples/loop.mp3 \
-  --output out.mp3 \
+  --output out.wav \
   --mode random \
   --min-ms 80 \
   --max-ms 240 \
@@ -41,6 +51,9 @@ mise exec -- python3 shuffle_audio.py \
 ```
 
 For fixed-size slicing, replace the random arguments with `--mode fixed --chunk-ms 250`.
+
+For a first smoke test, prefer a short sample and `.wav` output. `.mp3` output requires an
+`ffmpeg` build with `libmp3lame`.
 
 ## Filtering model
 

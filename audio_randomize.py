@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import math
 import random
+import re
 import shutil
 import subprocess
 import tempfile
@@ -207,7 +208,8 @@ def analyze_segment(
         input_path,
         "-af",
         (
-            f"asetnsamples=n=1,astats=metadata=1:reset=1:length={ANALYSIS_WINDOW_MS / 1000:.3f},"
+            f"aresample=1000,asetnsamples=n={ANALYSIS_WINDOW_MS},"
+            f"astats=metadata=1:reset=1:length={ANALYSIS_WINDOW_MS / 1000:.3f},"
             "ametadata=print:file=-"
         ),
         "-f",
@@ -343,7 +345,9 @@ def export_shuffled_audio(
     kept_segments: Sequence[SegmentAnalysis],
 ) -> None:
     ensure_ffmpeg_tools()
-    output_parent = Path(output_path).parent
+    output_file = Path(output_path).resolve()
+    codec = get_output_codec(output_file)
+    output_parent = output_file.parent
     output_parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="audio-randomize-") as temp_dir_name:
         temp_dir = Path(temp_dir_name)
@@ -373,11 +377,34 @@ def export_shuffled_audio(
             "-i",
             str(list_path),
             "-c:a",
-            "pcm_s16le" if output_path.lower().endswith(".wav") else "libmp3lame",
+            codec,
             "-y",
-            output_path,
+            str(output_file),
         ]
         run_command(command, cwd=str(temp_dir))
+
+
+def get_output_codec(output_file: Path) -> str:
+    suffix = output_file.suffix.lower()
+    if suffix == ".wav":
+        return "pcm_s16le"
+    if suffix == ".mp3":
+        if ffmpeg_supports_encoder("libmp3lame"):
+            return "libmp3lame"
+        raise AudioRandomizeError(
+            "MP3 output is not available in this environment: ffmpeg was built without "
+            "libmp3lame. Use a .wav output path instead."
+        )
+    raise AudioRandomizeError(
+        f"Unsupported output format: {output_file.suffix or '<none>'}. "
+        "Use a .wav output path. MP3 output requires libmp3lame."
+    )
+
+
+def ffmpeg_supports_encoder(encoder_name: str) -> bool:
+    result = run_command(["ffmpeg", "-hide_banner", "-encoders"])
+    pattern = re.compile(rf"^\s*[VAS]\S*\s+{re.escape(encoder_name)}(?:\s|$)")
+    return any(pattern.search(line) for line in result.stdout.splitlines())
 
 
 def extract_segment(
@@ -417,6 +444,7 @@ def run_command(command: Sequence[str], cwd: str | None = None) -> subprocess.Co
             check=True,
             capture_output=True,
             text=True,
+            errors="replace",
         )
     except FileNotFoundError as exc:
         raise AudioRandomizeError(f"Command not found: {command[0]}") from exc

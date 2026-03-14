@@ -1,10 +1,18 @@
 from __future__ import annotations
 
 import random
+import subprocess
+import tempfile
 import unittest
+from unittest import mock
+from pathlib import Path
 
 from audio_randomize import (
+    AudioRandomizeError,
     DashboardStats,
+    export_shuffled_audio,
+    get_output_codec,
+    run_command,
     Segment,
     SegmentAnalysis,
     build_dashboard_stats,
@@ -121,6 +129,56 @@ class DashboardTests(unittest.TestCase):
         kept = shuffle_kept_segments(analyses, random.Random(2))
         self.assertEqual(len(kept), 2)
         self.assertTrue(all(item.keep for item in kept))
+
+
+class RunCommandTests(unittest.TestCase):
+    def test_run_command_decodes_non_utf8_output_with_replacement(self) -> None:
+        completed = subprocess.CompletedProcess(
+            args=["fake"],
+            returncode=0,
+            stdout="ok",
+            stderr="",
+        )
+        with mock.patch("audio_randomize.subprocess.run", return_value=completed) as run_mock:
+            result = run_command(["fake"])
+        self.assertEqual(result.stdout, "ok")
+        self.assertEqual(run_mock.call_args.kwargs["errors"], "replace")
+
+
+class ExportTests(unittest.TestCase):
+    def test_get_output_codec_supports_wav(self) -> None:
+        self.assertEqual(get_output_codec(Path("out.wav")), "pcm_s16le")
+
+    def test_get_output_codec_rejects_mp3_without_lame(self) -> None:
+        with mock.patch("audio_randomize.ffmpeg_supports_encoder", return_value=False):
+            with self.assertRaisesRegex(AudioRandomizeError, "MP3 output is not available"):
+                get_output_codec(Path("out.mp3"))
+
+    def test_get_output_codec_rejects_unknown_extension(self) -> None:
+        with self.assertRaisesRegex(AudioRandomizeError, "Unsupported output format"):
+            get_output_codec(Path("out.flac"))
+
+    def test_export_shuffled_audio_uses_absolute_output_path(self) -> None:
+        analysis = SegmentAnalysis(Segment(0, 0, 100), 0, -20.0, True)
+        with tempfile.TemporaryDirectory() as temp_dir:
+            temp_path = Path(temp_dir)
+            output_path = temp_path / "nested" / "out.wav"
+            commands = []
+
+            def fake_run(command, cwd=None):
+                commands.append((command, cwd))
+                return subprocess.CompletedProcess(args=command, returncode=0, stdout="", stderr="")
+
+            with mock.patch("audio_randomize.ensure_ffmpeg_tools"), mock.patch(
+                "audio_randomize.get_output_codec", return_value="pcm_s16le"
+            ), mock.patch(
+                "audio_randomize.extract_segment"
+            ), mock.patch("audio_randomize.run_command", side_effect=fake_run):
+                export_shuffled_audio("input.mp3", str(output_path), [analysis])
+
+            self.assertEqual(len(commands), 1)
+            command, _ = commands[0]
+            self.assertEqual(command[-1], str(output_path.resolve()))
 
 
 if __name__ == "__main__":

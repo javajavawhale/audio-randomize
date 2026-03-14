@@ -22,7 +22,11 @@ def parse_args() -> argparse.Namespace:
         description="Slice audio into segments, filter sparse segments, and shuffle the remainder."
     )
     parser.add_argument("--input", required=True, help="Input WAV/MP3 path")
-    parser.add_argument("--output", required=True, help="Output audio path")
+    parser.add_argument(
+        "--output",
+        required=True,
+        help="Output audio path (.wav supported here; .mp3 requires ffmpeg libmp3lame support)",
+    )
     parser.add_argument("--mode", required=True, choices=("fixed", "random"))
     parser.add_argument("--seed", type=int, default=None, help="Optional RNG seed")
     parser.add_argument(
